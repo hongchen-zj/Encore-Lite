@@ -1,0 +1,68 @@
+name: Build Encore Lite for iOS 17.0-17.3.1 (PR 82)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ios17
+
+      - name: Install tools
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_arm64" -o "$HOME/.local/bin/ldid"
+          chmod +x "$HOME/.local/bin/ldid"
+          curl -fsSL "https://github.com/blacktop/ipsw/releases/download/v3.1.763/ipsw_3.1.763_macOS_universal.tar.gz" | tar -xz -C "$HOME/.local/bin" ipsw
+          chmod +x "$HOME/.local/bin/ipsw"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          python3 -m pip install --break-system-packages --only-binary=:all: numpy
+          NEWEST_XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          [ -n "$NEWEST_XCODE" ] && sudo xcode-select -s "$NEWEST_XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Swift sources and dyld shared caches (17.0, 17.1, 17.2, 17.3, 18.6)
+        run: |
+          set -euo pipefail
+          bash scripts/modern/swiftrt/fetch_sources.sh
+          for V in 17.0 17.1 17.2 17.3 18.6; do
+            URL=$(python3 - "$V" <<'PY'
+          import json, sys, urllib.request
+          v = sys.argv[1]
+          with urllib.request.urlopen("https://api.ipsw.me/v4/device/iPhone15,2?type=ipsw", timeout=60) as r:
+              data = json.load(r)
+          for fw in data["firmwares"]:
+              if fw.get("version") == v:
+                  print(fw["url"]); break
+          PY
+            )
+            mkdir -p "build/ios17-cache/$V"
+            ipsw extract --dyld --dyld-arch arm64e --remote "$URL" -o "build/ios17-cache/$V"
+            CACHE=$(find "build/ios17-cache/$V" -name 'dyld_shared_cache_arm64e' | head -n 1)
+            python3 tweak/ios17/reference.py "$V" "$(dirname "$CACHE")"
+            rm -rf "build/ios17-cache/$V"
+          done
+
+      - name: Per-version libraries (17.0 - 17.3)
+        run: |
+          set -euo pipefail
+          for V in 17.0 17.1 17.2 17.3; do
+            python3 tweak/ios17/build_compat.py "$V"
+          done
+
+      - name: Package (rootless + RootHide)
+        run: |
+          set -euo pipefail
+          python3 tweak/ios17/package.py
+          python3 tweak/ios17/package.py --roothide
+          ls -lh build/ios17/*.deb
+
+      - name: Upload debs
+        uses: actions/upload-artifact@v4
+        with:
+          name: encore-lite-ios17-debs
+          path: build/ios17/*.deb
