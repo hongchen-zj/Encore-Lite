@@ -15,7 +15,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.local/bin"
-          curl -fsSL "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_arm64" -o "$HOME/.local/bin/ldid"
+          if [ "$(uname -m)" = "arm64" ]; then LDID=ldid_macosx_arm64; else LDID=ldid_macosx_x86_64; fi
+          curl -fsSL "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/$LDID" -o "$HOME/.local/bin/ldid"
           chmod +x "$HOME/.local/bin/ldid"
           curl -fsSL "https://github.com/blacktop/ipsw/releases/download/v3.1.763/ipsw_3.1.763_macOS_universal.tar.gz" | tar -xz -C "$HOME/.local/bin" ipsw
           chmod +x "$HOME/.local/bin/ipsw"
